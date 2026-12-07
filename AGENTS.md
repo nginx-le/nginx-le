@@ -90,6 +90,8 @@ the `test` job.
 
 - Shell scripts run under alpine's `/bin/sh` (busybox ash), not bash - they use
   a few ash extensions (`[[ ]]`, `${var:0:1}`), so test against busybox ash
-- Bump the nginx base image by editing the `FROM` line in `Dockerfile`; push a
-  version tag and CI publishes it (see Build and release)
+- The `FROM` line in `Dockerfile` pins a full nginx version
+  (`nginx:<major>.<minor>.<patch>-alpine`), so Dependabot's weekly check
+  proposes new stable patch releases as PRs; a bump, by Dependabot or by
+  hand, ships only once a version tag is pushed (see Build and release)
 - Update `README.md` when env vars, volumes, or behavior change

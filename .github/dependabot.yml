@@ -15,8 +15,10 @@ updates:
           - "*"
   - package-ecosystem: "docker"
     directory: "/"
+    # the Dockerfile pins a full nginx version (x.y.z-alpine, not the moving
+    # x.y-alpine), so a new patch release arrives as a PR naming the version.
     schedule:
-      interval: "monthly"
+      interval: "weekly"
     # odd nginx minors are mainline, even ones are stable: skip the listed odd
     # series with their patch releases. no update-types here, dependabot
     # ignores the union of both keys, so semver-minor would also block every
