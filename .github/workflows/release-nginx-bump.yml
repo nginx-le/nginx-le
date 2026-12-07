@@ -1,0 +1,102 @@
+name: Release nginx bump
+
+# cuts the next patch release when master gets an nginx base image bump and nothing else
+# that goes into the image changed since the last release (.github/scripts/nginx-bump-release.sh
+# decides). The images are published first, through build.yml, and the tag and GitHub
+# release are created only after that succeeds. A pull request shows the decision only.
+on:
+  push:
+    branches: [master]
+    paths: [Dockerfile]
+  pull_request:
+    paths:
+      - Dockerfile
+      - .github/scripts/nginx-bump-release.sh
+      - .github/workflows/release-nginx-bump.yml
+  # a run started by Dependabot itself gets no Actions secrets: start it by hand on master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# two bumps merged in a row are released one after the other, each from the tags the
+# previous run left
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.decide.outputs.tag }}
+      from: ${{ steps.decide.outputs.from }}
+      previous: ${{ steps.decide.outputs.previous }}
+      last: ${{ steps.decide.outputs.last }}
+    steps:
+      - name: checkout code with tags
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: decide
+        id: decide
+        run: |
+          sh .github/scripts/nginx-bump-release.sh >decision 2>reason || exit 1
+          cat decision >>"${GITHUB_OUTPUT}"
+          if [ -s decision ]; then
+            echo "release $(sed -n 's/^tag=//p' decision) on $(sed -n 's/^from=//p' decision)" | tee -a "${GITHUB_STEP_SUMMARY}"
+          else
+            tee -a "${GITHUB_STEP_SUMMARY}" <reason
+          fi
+
+      - name: check publishing secrets
+        if: steps.decide.outputs.tag && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        env:
+          TAG: ${{ steps.decide.outputs.tag }}
+          PKG_TOKEN: ${{ secrets.PKG_TOKEN }}
+          DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
+        run: |
+          if [ -z "${PKG_TOKEN}" ] || [ -z "${DOCKER_HUB_TOKEN}" ]; then
+            echo "::error::publishing ${TAG} needs the PKG_TOKEN and DOCKER_HUB_TOKEN repo secrets; a run started by Dependabot does not get them, start this workflow by hand on master"
+            exit 1
+          fi
+
+  publish:
+    needs: decide
+    if: needs.decide.outputs.tag && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build.yml
+    with:
+      tag: ${{ needs.decide.outputs.tag }}
+    secrets: inherit
+
+  release:
+    needs: [decide, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: checkout code with tags
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: create tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.decide.outputs.tag }}
+          FROM: ${{ needs.decide.outputs.from }}
+          PREVIOUS: ${{ needs.decide.outputs.previous }}
+          LAST: ${{ needs.decide.outputs.last }}
+        run: |
+          {
+            echo "built on ${FROM}, where ${LAST} was built on ${PREVIOUS}; released automatically after the base image bump"
+            echo
+            echo "**Commits since ${LAST}**"
+            git log --no-merges --format='- %s' "${LAST}..${GITHUB_SHA}"
+          } >notes.md
+          # a tag pushed by hand while the images were built wins; this run stops
+          sh .github/scripts/tag-is-newest.sh "${TAG}"
+          gh release create "${TAG}" --target "${GITHUB_SHA}" --title "Version ${TAG#v}" --notes-file notes.md

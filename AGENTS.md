@@ -26,14 +26,36 @@ POSIX shell scripts.
 - `etc/`, `example/` - sample service configs and compose setups for users
 - `docker-compose.yml` - reference compose file
 - `.github/workflows/build.yml` - CI
+- `.github/workflows/release-nginx-bump.yml` - releases an nginx base image
+  bump on its own; `.github/scripts/nginx-bump-release.sh` decides,
+  `.github/scripts/tag-is-newest.sh` guards the publish
+- `tests/nginx_bump_release_test.sh` - tests for both scripts, run on the host
 
 ## Build and release
 
 CI (`build.yml`) builds the multi-arch image on every push and pull request.
-Only a tag push publishes: the `build` job logs in to ghcr.io and Docker Hub as
-`umputun` and pushes `:<tag>` and `:latest` to both. Branch and PR builds have
-no login and no `--push`. The `build` job waits for the `test` job, so a tag
+A tag push publishes: the `build` job logs in to ghcr.io and Docker Hub as
+`umputun` and pushes `:<tag>` and `:latest` to both. The only other run that
+publishes is `release-nginx-bump.yml` calling `build.yml` with a tag (below).
+Other branch and PR builds have no login and no `--push`. The `build` job waits for the `test` job, so a tag
 with failing tests publishes nothing.
+
+`release-nginx-bump.yml` releases an nginx base image bump without anyone
+cutting a tag. On a push to master that changes `Dockerfile`,
+`.github/scripts/nginx-bump-release.sh` checks that the `FROM` line changed
+since the latest `vX.Y.Z` tag and nothing else the image is built from did (no
+other `Dockerfile` line, no file it adds). If so, the workflow publishes the
+next patch version (`v1.9.0` to `v1.9.1`) by calling `build.yml` with that tag,
+then creates the tag and a GitHub release listing the commits since the last
+one. Both the publish and the release step run `.github/scripts/tag-is-newest.sh`
+first, which fails unless the new tag is newer than every version tag on
+origin, so a re-run of an older bump never publishes over a later release. A
+tag pushed by hand while the images build still races the automatic run: the
+registries keep whichever push lands last, and the release step then stops
+without a release. Do not push a tag by hand while this workflow runs. Any other change waits for a release cut by hand. A run started by
+Dependabot merging its own PR gets no Actions secrets and stops before
+publishing; start the workflow by hand on master then. On a pull request it
+only reports the decision.
 
 Publishing needs two repo secrets, both tokens of the `umputun` account (the
 images live under that user, not the `nginx-le` org, so `GITHUB_TOKEN` cannot
@@ -86,12 +108,23 @@ set for all servers from a `conf.d` file. Run it
 the same way, with `/repo/tests/nginx_conf_test.sh` as the script; CI runs it in
 the `test` job.
 
+`tests/nginx_bump_release_test.sh` builds throwaway git repositories and checks
+when `nginx-bump-release.sh` releases: a `FROM` bump alone, or with docs changes,
+gets the next patch tag; no `FROM` change, a change to another `Dockerfile` line
+or to a file the image adds, a tagged HEAD, a latest tag that is not `vX.Y.Z`,
+an existing next tag, or no version tag gets none. It also checks that
+`tag-is-newest.sh` accepts only a tag above every version tag on a local origin,
+and fails when origin cannot be read. It
+needs git and runs on the host, `sh tests/nginx_bump_release_test.sh`; CI runs it
+in the `test` job.
+
 ## Conventions
 
 - Shell scripts run under alpine's `/bin/sh` (busybox ash), not bash - they use
   a few ash extensions (`[[ ]]`, `${var:0:1}`), so test against busybox ash
 - The `FROM` line in `Dockerfile` pins a full nginx version
   (`nginx:<major>.<minor>.<patch>-alpine`), so Dependabot's weekly check
-  proposes new stable patch releases as PRs; a bump, by Dependabot or by
-  hand, ships only once a version tag is pushed (see Build and release)
+  proposes new stable patch releases as PRs; merged on its own, a bump is
+  released by `release-nginx-bump.yml`, otherwise it ships with the next
+  release cut by hand (see Build and release)
 - Update `README.md` when env vars, volumes, or behavior change
