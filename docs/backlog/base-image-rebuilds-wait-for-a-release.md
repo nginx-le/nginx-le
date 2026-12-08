@@ -13,6 +13,4 @@ A scheduled workflow that rebuilds the latest tag would push a fresh `:<tag>` an
 to build the tagged commit: `build.yml` builds the commit its caller runs on, which for a schedule is
 master HEAD, so calling it with the tag as `release-nginx-bump.yml` does would ship unreleased master
 changes under the old tag; it needs a `ref` input or a build step of its own, and `build.yml`'s check
-that the tag does not exist yet has to allow it. It needs the `PKG_TOKEN` and `DOCKER_HUB_TOKEN` repo
-secrets, which the repo does not have yet: the v1.9.0 tag run failed at the ghcr.io login, and the
-images went out through `make release_latest`.
+that the tag does not exist yet has to allow it.

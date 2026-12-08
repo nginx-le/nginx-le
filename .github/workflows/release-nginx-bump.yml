@@ -13,7 +13,8 @@ on:
       - Dockerfile
       - .github/scripts/nginx-bump-release.sh
       - .github/workflows/release-nginx-bump.yml
-  # a run started by Dependabot itself gets no Actions secrets: start it by hand on master
+  # a run started by Dependabot itself gets no Actions secrets, so its Docker Hub login
+  # fails before anything is pushed: start the workflow by hand on master then
   workflow_dispatch:
 
 permissions:
@@ -50,23 +51,12 @@ jobs:
             tee -a "${GITHUB_STEP_SUMMARY}" <reason
           fi
 
-      - name: check publishing secrets
-        if: steps.decide.outputs.tag && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
-        env:
-          TAG: ${{ steps.decide.outputs.tag }}
-          PKG_TOKEN: ${{ secrets.PKG_TOKEN }}
-          DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
-        run: |
-          if [ -z "${PKG_TOKEN}" ] || [ -z "${DOCKER_HUB_TOKEN}" ]; then
-            echo "::error::publishing ${TAG} needs the PKG_TOKEN and DOCKER_HUB_TOKEN repo secrets; a run started by Dependabot does not get them, start this workflow by hand on master"
-            exit 1
-          fi
-
   publish:
     needs: decide
     if: needs.decide.outputs.tag && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     permissions:
       contents: read
+      packages: write
     uses: ./.github/workflows/build.yml
     with:
       tag: ${{ needs.decide.outputs.tag }}

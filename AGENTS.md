@@ -34,11 +34,12 @@ POSIX shell scripts.
 ## Build and release
 
 CI (`build.yml`) builds the multi-arch image on every push and pull request.
-A tag push publishes: the `build` job logs in to ghcr.io and Docker Hub as
-`umputun` and pushes `:<tag>` and `:latest` to both. The only other run that
-publishes is `release-nginx-bump.yml` calling `build.yml` with a tag (below).
-Other branch and PR builds have no login and no `--push`. The `build` job waits for the `test` job, so a tag
-with failing tests publishes nothing.
+Branch pushes and pull requests run the `build` job, which builds without
+logging in or pushing. A tag push runs the `publish` job in its place: it logs
+in to ghcr.io and Docker Hub and pushes `:<tag>` and `:latest` to both. The
+only other run that publishes is `release-nginx-bump.yml` calling `build.yml`
+with a tag (below). Only `publish` gets `packages: write`. Both jobs wait for
+the `test` job, so a tag with failing tests publishes nothing.
 
 `release-nginx-bump.yml` releases an nginx base image bump without anyone
 cutting a tag. On a push to master that changes `Dockerfile`,
@@ -53,16 +54,15 @@ origin, so a re-run of an older bump never publishes over a later release. A
 tag pushed by hand while the images build still races the automatic run: the
 registries keep whichever push lands last, and the release step then stops
 without a release. Do not push a tag by hand while this workflow runs. Any other change waits for a release cut by hand. A run started by
-Dependabot merging its own PR gets no Actions secrets and stops before
-publishing; start the workflow by hand on master then. On a pull request it
+Dependabot merging its own PR gets no Actions secrets, so its Docker Hub login
+fails before anything is pushed; start the workflow by hand on master then. On a pull request it
 only reports the decision.
 
-Publishing needs two repo secrets, both tokens of the `umputun` account (the
-images live under that user, not the `nginx-le` org, so `GITHUB_TOKEN` cannot
-push them):
-
-- `PKG_TOKEN` - GitHub PAT with `write:packages`, for ghcr.io
-- `DOCKER_HUB_TOKEN` - Docker Hub access token with write scope
+Publishing logs in to ghcr.io with the workflow's `GITHUB_TOKEN`: the package
+belongs to the `umputun` user, not the `nginx-le` org, and grants this
+repository Write under its "Manage Actions access" settings. Docker Hub needs
+the `DOCKER_HUB_TOKEN` repo secret, an access token of the `umputun` account
+with write scope.
 
 All builds target `linux/amd64`, `linux/arm64`, `linux/arm/v7` via buildx.
 
