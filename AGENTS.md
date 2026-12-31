@@ -53,10 +53,22 @@ registries:
 
 ### After tagging a release
 
-Pushing a version tag starts the CI run that publishes it. Once it passes,
-verify: `docker buildx imagetools inspect umputun/nginx-le:<tag>` shows the
-three platforms, and `docker run --rm --entrypoint sh umputun/nginx-le:<tag>
--c 'nginx -v'` reports the expected version.
+Pushing a version tag starts the CI run that publishes it. While the repo has
+no `PKG_TOKEN` and `DOCKER_HUB_TOKEN` secrets, that run fails at the ghcr.io
+login. Publish with `make release_latest` from the tagged commit then.
+
+After either way of publishing, verify both registries. Upstream arm/v7 builds
+can lag the others, so every platform has to report the expected nginx version:
+
+```
+for i in umputun/nginx-le ghcr.io/umputun/nginx-le; do
+  for t in <tag> latest; do
+    for p in linux/amd64 linux/arm64 linux/arm/v7; do
+      docker run --rm --pull always --platform $p --entrypoint nginx $i:$t -v
+    done
+  done
+done
+```
 
 ## Tests
 

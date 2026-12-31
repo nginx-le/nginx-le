@@ -87,6 +87,10 @@ http (:80) port, make sure you [handle](https://github.com/umputun/nginx-le/blob
 path needed with `root` set for LE challenge: `location /.well-known/ {root /usr/share/nginx/html;}`
 
 - image uses alpine's `certbot` package.
+- by default, certbot 5.11.0 and later generates P-384 keys for new ECDSA certificates, `v1.9.0` and its
+  certbot 5.6.0 used P-256. Upgrading leaves a healthy installed certificate alone, the next issuance or
+  renewal can switch it to P-384. If clients require P-256, set
+  `LE_ADDITIONAL_OPTIONS="--elliptic-curve secp256r1"` before then.
 - OCSP stapling is not enabled, [Let's Encrypt retired its OCSP responders](https://letsencrypt.org/2025/08/06/ocsp-service-has-reached-end-of-life)
   and their certificates carry no responder URL. If you bring your own certificate from a CA that still
   publishes one, or one with the Must-Staple extension, enable `ssl_stapling` and `ssl_stapling_verify`
